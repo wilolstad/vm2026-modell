@@ -17,11 +17,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  # Bygg og deploy i hver sin jobb (GitHubs anbefalte oppsett). Med alt i én
+  # jobb spurte deploy-pages etter artefakten under ett sekund etter opplasting
+  # og fant den av og til ikke ("No artifacts named github-pages") — det var
+  # årsaken til de sporadiske røde nightly-kjøringene.
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -37,7 +38,9 @@ jobs:
       - name: Snapshot VM-scoreboard
         run: python scripts/vm_snapshot.py || echo "::warning::vm_snapshot feilet — bruker committet vm-scoreboard.json"
       # Commit tilbake så regnskapet er etterprøvbart i git-historikken
-      # (push med GITHUB_TOKEN trigger ikke nye workflow-kjøringer)
+      # (push med GITHUB_TOKEN trigger ikke nye workflow-kjøringer).
+      # Har main flyttet seg (f.eks. en tidligere kjøring som pushet data), vinner
+      # de ferske filene fra denne kjøringen. Feiler pushen, deployes det likevel.
       - name: Commit ferske data
         run: |
           git config user.name "github-actions[bot]"
@@ -45,11 +48,23 @@ jobs:
           git add site/liga-elo.json site/ledger.json site/simhist.json site/vm-scoreboard.json
           if ! git diff --cached --quiet; then
             git commit -m "nightly: liga-elo + prediksjonsregnskap [skip ci]"
-            git pull --rebase origin main
-            git push
+            if git pull --rebase -X theirs origin main && git push; then
+              echo "Data committet"
+            else
+              git rebase --abort 2>/dev/null || true
+              echo "::warning::Kunne ikke pushe ferske data — deployer dem likevel"
+            fi
           fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v4
