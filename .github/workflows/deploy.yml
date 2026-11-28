@@ -33,13 +33,16 @@ jobs:
         run: python scripts/liga_build.py || echo "::warning::liga_build feilet — bruker committet liga-elo.json"
       - name: Oppdater prediksjonsregnskap
         run: python scripts/ledger.py || echo "::warning::ledger feilet — bruker committet ledger.json"
+      # Fallback for VM-siden når ESPN ikke svarer i nettleseren
+      - name: Snapshot VM-scoreboard
+        run: python scripts/vm_snapshot.py || echo "::warning::vm_snapshot feilet — bruker committet vm-scoreboard.json"
       # Commit tilbake så regnskapet er etterprøvbart i git-historikken
       # (push med GITHUB_TOKEN trigger ikke nye workflow-kjøringer)
       - name: Commit ferske data
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add site/liga-elo.json site/ledger.json site/simhist.json
+          git add site/liga-elo.json site/ledger.json site/simhist.json site/vm-scoreboard.json
           if ! git diff --cached --quiet; then
             git commit -m "nightly: liga-elo + prediksjonsregnskap [skip ci]"
             git pull --rebase origin main

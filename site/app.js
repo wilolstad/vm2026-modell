@@ -4,9 +4,13 @@
 
 "use strict";
 
+/* ESPN godtar ikke lenger dato-intervaller (YYYYMMDD-YYYYMMDD gir 400), men
+   hele året gir alle 104 kampene. Feiler ESPN (CDN-blokk, nede), brukes
+   snapshotet som GitHub Actions bygger (scripts/vm_snapshot.py). */
 const API =
   "https://site.api.espn.com/apis/site/v2/sports/soccer/fifa.world/scoreboard" +
-  "?dates=20260611-20260719&limit=200";
+  "?dates=2026&limit=200";
+const SNAPSHOT = "vm-scoreboard.json";
 const SUMMARY_API =
   "https://site.api.espn.com/apis/site/v2/sports/soccer/fifa.world/summary?event=";
 const SIM_RUNS = 50000;
@@ -1841,6 +1845,24 @@ function fetchT(url, ms = 15000) {
   return fetch(url, { signal: ctrl.signal }).finally(() => clearTimeout(t));
 }
 
+/* ESPN først (live), snapshot som fallback. Et svar uten kamper regnes som feil,
+   så en tom eller endret ESPN-respons aldri tømmer siden. */
+async function fetchScoreboard() {
+  try {
+    const res = await fetchT(API, 10000);
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    if ((data.events || []).length) { S.source = "espn"; return data; }
+    throw new Error("ingen kamper i ESPN-svaret");
+  } catch (err) {
+    console.warn("ESPN utilgjengelig, bruker snapshot:", err.message);
+    const res = await fetchT(SNAPSHOT + "?t=" + Math.floor(Date.now() / 3.6e6), 15000);
+    if (!res.ok) throw new Error("snapshot HTTP " + res.status);
+    S.source = "snapshot";
+    return res.json();
+  }
+}
+
 /* signatur av alt som vises — endres den ikke, rører vi ikke DOM-en */
 function dataHash() {
   return S.matches
@@ -1850,9 +1872,7 @@ function dataHash() {
 
 async function load() {
   try {
-    const res = await fetchT(API);
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    const data = await res.json();
+    const data = await fetchScoreboard();
     S.matches = (data.events || []).map(parseEvent);
 
     // ESPN-feeden inkluderer odds bare i noen kall — snapshot dem når de dukker

@@ -4,8 +4,13 @@
 **Ligaer:** https://wilolstad.github.io/vm2026-modell/liga.html
 
 Prediksjonsmodell for alle 104 kamper i FIFA World Cup 2026. Alt kjører
-klient-side — siden henter live data direkte fra ESPNs (uoffisielle) scoreboard-API,
-så den trenger verken backend, API-nøkkel eller cron-jobb.
+klient-side — siden henter data direkte fra ESPNs (uoffisielle) scoreboard-API,
+så den trenger verken backend eller API-nøkkel.
+
+**Fallback (nov 2026):** ESPN sluttet å godta dato-intervaller
+(`?dates=YYYYMMDD-YYYYMMDD` → 400), så VM-siden spør nå på hele året
+(`?dates=2026`). Svarer ikke ESPN i nettleseren, laster siden
+`site/vm-scoreboard.json`, som `scripts/vm_snapshot.py` bygger nightly.
 
 ## Modellen
 
@@ -129,8 +134,10 @@ site/
   app.js        – VM: datahenting, Elo-replay, Poisson, rendering
   liga.js       – liga: samme motor + tabell og sesongsim
   liga-elo.json – klubb-Elo + målsnitt per liga (bygges nightly)
+  vm-scoreboard.json – snapshot av VM-scoreboardet (fallback, bygges nightly)
 scripts/
   liga_build.py – henter ClubElo, mapper lagnavn, beregner Saudi-Elo og mu
+  vm_snapshot.py – henter VM-scoreboardet fra ESPN til site/vm-scoreboard.json
 ```
 
 Deployes automatisk til GitHub Pages ved push til `main` og nightly 04:30 UTC.

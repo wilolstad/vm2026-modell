@@ -412,7 +412,7 @@ function wpChartHTML(m) {
    så alt fra og med D-1 replays her. */
 function applyElo() {
   const entry = S.eloData?.leagues?.[cfgLg()];
-  S.mu = entry?.mu ?? LEAGUES[cfgLg()].muFb;
+  S.mu = entry?.mu ?? LEAGUES[cfgLg()]?.muFb ?? 2.8;
   // Har ligaen ratinger i det hele tatt? Uten dem får alle lag samme fallback
   // og prediksjonene blir ren støy — da er det ærligere å ikke vise dem.
   const hasRatings = !!(entry && entry.teams && Object.keys(entry.teams).length);
@@ -1361,6 +1361,13 @@ async function loadAllLeagues(mySeq) {
   }));
   if (S.seq !== mySeq) return null;
 
+  // Hent live-statistikk for ALLE ligaer før kontekst-løkka: løkka under må
+  // kjøre uten await, ellers kan et parallelt load() (wakeUp/timer) nullstille
+  // S.ctxLg midt i — da leser applyElo LEAGUES["all"] og krasjer.
+  await Promise.all(codes.flatMap((lg, i) =>
+    results[i].filter((m) => m.state === "in").map((m) => fetchSummary(m.id, lg))));
+  if (S.seq !== mySeq) return null;
+
   const CTX = {};
   const merged = [];
   for (let i = 0; i < codes.length; i++) {
@@ -1368,8 +1375,6 @@ async function loadAllLeagues(mySeq) {
     if (!results[i].length) continue;
     S.ctxLg = lg;
     S.matches = results[i];
-    await Promise.all(S.matches.filter((m) => m.state === "in").map((m) => fetchSummary(m.id, lg)));
-    if (S.seq !== mySeq) { S.ctxLg = null; return null; }
     applyElo();
     snapshotPreds();
     CTX[lg] = { elo: S.elo, eloSnap: S.eloSnap, ad: S.ad, mu: S.mu };
@@ -1383,6 +1388,7 @@ async function loadAllLeagues(mySeq) {
 
 async function load() {
   const mySeq = S.seq;
+  S.inFlight = (S.inFlight || 0) + 1;
   try {
     await loadEloData();
     if (S.lg === "all") {
@@ -1435,6 +1441,7 @@ async function load() {
       $("content").innerHTML = `<div class="empty">Fikk ikke kontakt med ESPNs API. Prøver igjen om litt …</div>`;
     }
   } finally {
+    S.inFlight--;
     if (S.seq === mySeq) schedule();
   }
 }
@@ -1511,7 +1518,7 @@ document.addEventListener("click", (e) => {
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
 
 function wakeUp() {
-  if (document.hidden) return;
+  if (document.hidden || S.inFlight) return; // en last pågår allerede
   if (Date.now() - (S.lastLoad || 0) > 30 * 1000) {
     clearTimeout(S.timer);
     load();
